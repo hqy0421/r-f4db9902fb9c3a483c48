@@ -6,7 +6,7 @@ import { Notes, noteKinds, noteSummary } from '../edition/notes.mjs';
 import { PageLife } from '../browser/lifecycle.mjs';
 import { BrowserTimings } from '../browser/timings.mjs';
 import { FrameSampler, frameLabel } from '../browser/frames.mjs';
-import { jumpToSection, observeBox, sectionCoverage } from '../browser/viewport.mjs';
+import { jumpToSection, observeBox, revealNode, sectionCoverage } from '../browser/viewport.mjs';
 import { Runs } from '../experiments/runs.mjs';
 import { labelTime, runClock, sceneCondition } from '../experiments/exposure.mjs';
 import { collectCosts, classifyBuild, PlateJobs } from '../experiments/resources.mjs';
@@ -235,11 +235,22 @@ export class Desk {
   }
 
   #returnToMark() {
-    const mark = this.#bookmarks.restore(this.#view);
+    const mark = this.#bookmarks.resolve(this.#parameters);
     if (!mark) return this.#say('请先在正文里记下一处。');
     this.#focus(mark.sentence);
-    this.#page.action('return-place', mark);
-    this.#say('已回到「' + mark.name + '」的记号。');
+    if (!mark.present) {
+      this.#say('「' + mark.sentence + '」在本版找不到原句，待复核。');
+      this.#page.action('return-place', { ...mark, revealed: false });
+      return;
+    }
+    const target = this.#target();
+    const revealed = revealNode(this.#view, target);
+    if (revealed) this.#requestDraw();
+    this.#page.action('return-place', { ...mark, revealed });
+    if (!revealed) return this.#say('本版对应句未能完整入窗，待复核。');
+    this.#say(mark.needsReview
+      ? '已回到「' + mark.currentName + '」的对应句 · 与初校原句不同，待复核。'
+      : '已回到「' + mark.currentName + '」的记号。');
   }
 
   #onLife = event => {
@@ -306,7 +317,7 @@ export class Desk {
       frame,
       options: this.#parameters,
       selection: this.#selected,
-      notes: this.#notes.forProof(this.#parameters.edition, this.#selected),
+      notes: this.#notes.forSentence(this.#selected),
       bookmark: this.#bookmarks.forPaper(this.#parameters, this.#selected),
       plate: this.#plate.snapshot(),
     });
@@ -394,4 +405,3 @@ export class Desk {
     }
   }
 }
-

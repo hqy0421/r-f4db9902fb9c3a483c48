@@ -8,6 +8,7 @@ import { compareRecords } from '../evidence/compare.mjs';
 import { assessRecord, createRecord, parseRecord } from '../evidence/bundle.mjs';
 import { proofHtml } from '../evidence/paper.mjs';
 import { ReaderStore } from '../recovery/storage.mjs';
+import { Bookmarks } from '../recovery/bookmarks.mjs';
 import { makePlate, plateType } from '../server/specimens.mjs';
 
 test('catalog changes the sentence instance without changing its reading identifier', () => {
@@ -71,6 +72,34 @@ test('paper files preserve quotation text and review requires a usable sample', 
   assert.equal(checkRead({ startedAt: 0, events: [] }, 699).pass, false);
 });
 
+test('paper proof separates the original bookmark from the sampled edition and marks a mismatch for review', () => {
+  const original = findSentence('morning', 'mark');
+  const sampled = findSentence('revised', 'mark');
+  const record = sampleRecord();
+  record.proof.edition = 'revised';
+  record.proof.bookmark = {
+    sentence: 'mark', edition: 'morning', measure: 'wide', quote: original.text,
+    position: { x: 0, y: 2400 },
+    currentEdition: 'revised', currentMeasure: 'narrow', currentQuote: sampled.text,
+    state: 'review',
+  };
+  record.proof.notes = [{
+    edition: 'morning', sentence: 'mark', quoted: original.text, text: '初校批注',
+  }];
+  const html = proofHtml(record);
+  assert.match(html, /原书签登记/);
+  assert.match(html, /本次取样版次/);
+  assert.match(html, new RegExp(escapeHtml(original.text)));
+  assert.match(html, new RegExp(escapeHtml(sampled.text)));
+  assert.match(html, /待复核/);
+  // The old note stays with its registered edition and quote.
+  assert.match(html, /晨刊初校 · /);
+});
+
+function escapeHtml(text) {
+  return text.replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
 test('closed sample comparison associates conditions and geometry from each record', () => {
   const left = sampleRecord();
   const right = structuredClone(left);
@@ -96,6 +125,59 @@ test('record retention and dedicated reader settings occupy distinct stores', ()
   assert.equal(two.readSession('settings'), null);
   assert.equal(one.commit(sampleRecord()), true);
   assert.equal(two.latest().id, 'local-proof');
+});
+
+function bookmarkStore(mark) {
+  const contents = new Map();
+  if (mark) contents.set('tlp:bookmark', JSON.stringify(mark));
+  return new ReaderStore(
+    { getItem: key => contents.get(key) ?? null, setItem: (key, val) => contents.set(key, val) },
+    { getItem: () => null, setItem: () => {} },
+  );
+}
+
+test('a mark filed under the initial edition resolves to the revised wording without overwriting it', () => {
+  const original = findSentence('morning', 'mark');
+  const store = bookmarkStore({
+    edition: 'morning', measure: 'wide', sentence: 'mark',
+    quote: original.text, section: 'sounding', name: '测深',
+    position: { x: 0, y: 2400, offset: 12, window: [650, 500] },
+  });
+  const book = new Bookmarks(store);
+  const resolved = book.resolve({ edition: 'revised', measure: 'narrow' });
+  assert.equal(resolved.state, 'review');
+  assert.equal(resolved.needsReview, true);
+  assert.equal(resolved.quote, original.text);
+  assert.equal(resolved.currentQuote, findSentence('revised', 'mark').text);
+  assert.equal(resolved.currentEdition, 'revised');
+  assert.equal(resolved.present, true);
+  assert.equal(book.forPaper({ edition: 'revised', measure: 'narrow' }, 'mark').state, 'review');
+  // The recorded bookmark is left untouched.
+  assert.equal(store.readSession('bookmark').edition, 'morning');
+  assert.equal(store.readSession('bookmark').position.y, 2400);
+});
+
+test('a mark whose sentence no longer exists in this edition reports a review, not a match', () => {
+  const book = new Bookmarks(bookmarkStore({
+    edition: 'evening', measure: 'wide', sentence: 'absent', quote: '废弃的句子',
+    section: 'sounding', name: '测深', position: { x: 0, y: 10, offset: 0, window: [650, 500] },
+  }));
+  const resolved = book.resolve({ edition: 'morning', measure: 'wide' });
+  assert.equal(resolved.state, 'missing');
+  assert.equal(resolved.needsReview, true);
+  assert.equal(resolved.present, false);
+});
+
+test('notes registered under an earlier edition stay attributed to that edition and quote', () => {
+  let ignored;
+  const book = new Notes(null, notes => { ignored = notes; });
+  const morning = book.add({ edition: 'morning', sentence: 'mark', kind: 'line', text: '初校记', time: 1 }).item;
+  const revised = book.add({ edition: 'revised', sentence: 'mark', kind: 'plate', text: '复校记', time: 2 }).item;
+  const shared = book.forSentence('mark');
+  assert.deepEqual(shared.map(note => note.edition), ['morning', 'revised']);
+  assert.equal(shared[0].quoted, morning.quoted);
+  assert.equal(shared[1].quoted, revised.quoted);
+  assert.notEqual(morning.quoted, revised.quoted);
 });
 
 test('plate endpoints select only the three local test specimens', () => {

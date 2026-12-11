@@ -61,6 +61,15 @@ export class Notes {
   forProof(edition, sentence) {
     return this.forEdition(edition).filter(note => note.sentence === sentence);
   }
+
+  // Every note registered against this sentence, including ones filed under an
+  // earlier edition. Each keeps its own edition and quotation so it stays
+  // attributed to the sentence it was registered on.
+  forSentence(sentence) {
+    return this.#notes
+      .filter(note => note.sentence === sentence)
+      .map(note => ({ ...note }));
+  }
 }
 
 export function noteSummary(notes) {
@@ -75,4 +84,3 @@ export function noteSummary(notes) {
     summary: [...labels.entries()].map(([label, count]) => label + ' ' + count).join(' / '),
   };
 }
-

@@ -22,6 +22,28 @@ function picture(plate) {
     + '<figcaption>' + escape(plate.plate) + ' · ' + escape(plate.dimensions.join(' × ')) + '</figcaption></figure>';
 }
 
+function editionLabel(key) {
+  return readEdition(key).label;
+}
+
+function bookmarkBlock(mark) {
+  if (!mark) return '<p>未附位置记号。</p>';
+  const state = mark.state === 'matched'
+    ? '本版对应句与原书签一致'
+    : mark.state === 'missing'
+      ? '本版找不到该句，待复核'
+      : '本版对应句与原书签不同，待复核';
+  return [
+    '<h3>原书签登记</h3>',
+    '<p>版次 ' + escape(editionLabel(mark.edition)) + ' · 版宽 ' + escape(mark.measure) + '</p>',
+    '<p>引用句：' + escape(mark.quote) + '</p>',
+    '<h3>本次取样版次</h3>',
+    '<p>版次 ' + escape(editionLabel(mark.currentEdition)) + ' · 版宽 ' + escape(mark.currentMeasure) + '</p>',
+    '<p>引用句：' + (mark.currentQuote ? escape(mark.currentQuote) : '本版无对应句') + '</p>',
+    '<p>核对：' + escape(state) + '</p>',
+  ].join('');
+}
+
 function proofContents(proof) {
   if (!proof) return '<p>没有可打印的画面样本。</p>';
   const edition = readEdition(proof.edition);
@@ -33,8 +55,9 @@ function proofContents(proof) {
     '<blockquote>' + escape(proof.text) + '</blockquote>',
     '<p>样张宽度 ' + escape(proof.viewport[0]) + ' CSS px · ' + escape(proof.measure) + '</p></section>',
     '<section><h2>位置与批注</h2>',
-    mark ? '<p>位置记号的引用句：' + escape(mark.quote) + '</p>' : '<p>未附位置记号。</p>',
-    formatList(notes, note => escape(note.text) + ' <small>（' + escape(note.quoted) + '）</small>'),
+    bookmarkBlock(mark),
+    formatList(notes, note => escape(note.text)
+      + ' <small>（' + escape(editionLabel(note.edition)) + ' · ' + escape(note.quoted) + '）</small>'),
     '</section><section><h2>图版</h2>' + picture(proof.plate) + '</section>',
   ].join('');
 }

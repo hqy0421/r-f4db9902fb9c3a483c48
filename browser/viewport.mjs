@@ -42,6 +42,29 @@ export function jumpToSection(view, sheet, section) {
   return true;
 }
 
+// The sticky view banner overlaps the top of the scrollport; keep the target clear of it.
+const bannerHeight = 35;
+
+export function revealNode(view, target, margin = 12) {
+  if (!view || !target) return false;
+  const viewport = view.getBoundingClientRect();
+  const box = target.getBoundingClientRect();
+  const minTop = viewport.top + bannerHeight + margin;
+  const maxBottom = viewport.bottom - margin;
+  let delta = 0;
+  if (box.top < minTop) delta = box.top - minTop;
+  else if (box.bottom > maxBottom) delta = box.bottom - maxBottom;
+  const limit = Math.max(0, (view.scrollHeight ?? 0) - (view.clientHeight ?? 0));
+  const next = Math.min(Math.max(0, view.scrollTop + delta), limit);
+  if (typeof view.scrollTo === 'function') {
+    view.scrollTo({ left: view.scrollLeft ?? 0, top: next, behavior: 'instant' });
+  } else {
+    view.scrollTop = next;
+  }
+  const settled = target.getBoundingClientRect();
+  return settled.top >= viewport.top + bannerHeight - 1 && settled.bottom <= viewport.bottom + 1;
+}
+
 export function sectionCoverage(view, sheet) {
   return Array.from(sheet.querySelectorAll('[data-section]')).map(el => {
     const sample = observeBox(el, view);
